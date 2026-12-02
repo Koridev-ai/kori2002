@@ -5,7 +5,7 @@ const crypto = require("crypto");
 const { spawn } = require("child_process");
 const sk = require("./stickerkit");
 
-const MAX_ANIMATED = 500 * 1024;
+const MAX_ANIMATED = 1000 * 1024;
 const AUDIO_MAX_SECONDS = 30;
 const MAX_INPUT = 25 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT = 60000;
@@ -14,17 +14,19 @@ const NO_AUDIO = "el video no tiene audio";
 const FRAME = "scale=512:512:force_original_aspect_ratio=increase,crop=512:512,format=yuv420p";
 
 const FLUID_ATTEMPTS = [
-  { fps: 20, quality: 60 },
-  { fps: 20, quality: 50 },
+  { fps: 25, quality: 80 },
+  { fps: 25, quality: 70 },
+  { fps: 20, quality: 75 },
+  { fps: 20, quality: 65 },
+  { fps: 20, quality: 55 },
+  { fps: 16, quality: 65 },
   { fps: 16, quality: 55 },
-  { fps: 16, quality: 45 },
+  { fps: 12.5, quality: 60 },
   { fps: 12.5, quality: 50 },
-  { fps: 12.5, quality: 40 },
+  { fps: 10, quality: 50 },
   { fps: 10, quality: 40 },
-  { fps: 10, quality: 30 },
-  { fps: 10, quality: 20 },
-  { fps: 8, quality: 20 },
-  { fps: 8, quality: 10 }
+  { fps: 8, quality: 35 },
+  { fps: 8, quality: 25 }
 ];
 
 function withTimeout(promise, ms, message) {
@@ -35,17 +37,52 @@ function withTimeout(promise, ms, message) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+function detectCrop(file) {
+  return new Promise((resolve) => {
+    const proc = spawn(
+      "ffmpeg",
+      ["-hide_banner", "-t", "4", "-i", file, "-vf", "cropdetect=limit=24:round=2:reset=0", "-an", "-f", "null", "-"],
+      { stdio: ["ignore", "ignore", "pipe"] }
+    );
+    let stderr = "";
+    const timer = setTimeout(() => {
+      try {
+        proc.kill("SIGKILL");
+      } catch {}
+      resolve("");
+    }, 20000);
+    proc.stderr.on("data", (d) => (stderr += d.toString()));
+    proc.on("error", () => {
+      clearTimeout(timer);
+      resolve("");
+    });
+    proc.on("close", () => {
+      clearTimeout(timer);
+      const dim = stderr.match(/Stream #\d+:\d+.*?Video:.*?(\d{2,5})x(\d{2,5})/);
+      const counts = new Map();
+      for (const m of stderr.matchAll(/crop=(\d+):(\d+):(\d+):(\d+)/g)) counts.set(m[0], (counts.get(m[0]) || 0) + 1);
+      if (!dim || !counts.size) return resolve("");
+      const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      const [w, h] = best.slice(5).split(":").map(Number);
+      const full = Number(dim[1]) * Number(dim[2]);
+      resolve(w > 0 && h > 0 && w * h < full * 0.95 ? best : "");
+    });
+  });
+}
+
 async function encodeFluidSticker(buffer, seconds = AUDIO_MAX_SECONDS, ext = "mp4") {
   const input = sk.tmpPath(ext);
   const output = sk.tmpPath("webp");
   fs.writeFileSync(input, buffer);
   try {
+    const crop = await detectCrop(input);
+    const pre = crop ? `${crop},` : "";
     for (const attempt of FLUID_ATTEMPTS) {
       await sk.runFfmpeg([
         "-y",
         "-t", String(seconds),
         "-i", input,
-        "-vf", `fps=${attempt.fps},${FRAME}`,
+        "-vf", `${pre}fps=${attempt.fps},${FRAME}`,
         "-sws_flags", "lanczos",
         "-an",
         "-c:v", "libwebp_anim",
