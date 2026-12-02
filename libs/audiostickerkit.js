@@ -11,22 +11,20 @@ const MAX_INPUT = 25 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT = 60000;
 const NO_AUDIO = "el video no tiene audio";
 
-const FRAME = "scale=512:512:force_original_aspect_ratio=increase,crop=512:512,format=yuva420p";
+const FRAME = "scale=512:512:force_original_aspect_ratio=increase,crop=512:512,format=yuv420p";
 
 const FLUID_ATTEMPTS = [
-  { fps: 25, quality: 55 },
-  { fps: 25, quality: 45 },
-  { fps: 25, quality: 35 },
-  { fps: 25, quality: 25 },
-  { fps: 20, quality: 40 },
-  { fps: 20, quality: 30 },
-  { fps: 20, quality: 20 },
-  { fps: 20, quality: 12 },
-  { fps: "50/3", quality: 25 },
-  { fps: "50/3", quality: 15 },
-  { fps: "50/3", quality: 10 },
-  { fps: 12.5, quality: 20 },
-  { fps: 12.5, quality: 8 }
+  { fps: 20, quality: 60 },
+  { fps: 20, quality: 50 },
+  { fps: 16, quality: 55 },
+  { fps: 16, quality: 45 },
+  { fps: 12.5, quality: 50 },
+  { fps: 12.5, quality: 40 },
+  { fps: 10, quality: 40 },
+  { fps: 10, quality: 30 },
+  { fps: 10, quality: 20 },
+  { fps: 8, quality: 20 },
+  { fps: 8, quality: 10 }
 ];
 
 function withTimeout(promise, ms, message) {
@@ -48,9 +46,10 @@ async function encodeFluidSticker(buffer, seconds = AUDIO_MAX_SECONDS, ext = "mp
         "-t", String(seconds),
         "-i", input,
         "-vf", `fps=${attempt.fps},${FRAME}`,
+        "-sws_flags", "lanczos",
         "-an",
         "-c:v", "libwebp_anim",
-        "-preset", "default",
+        "-preset", "picture",
         "-compression_level", "6",
         "-q:v", String(attempt.quality),
         "-loop", "0",
