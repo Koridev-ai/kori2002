@@ -4,11 +4,36 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawn } = require("child_process");
+const dns = require("dns");
+const http = require("http");
+const https = require("https");
 const axios = require("axios");
 const kit = require("./pluginkit");
 const nsfw = require("./nsfwkit");
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
+
+const fallbackResolver = new dns.Resolver();
+fallbackResolver.setServers(["1.1.1.1", "8.8.8.8"]);
+
+function lookup(hostname, options, callback) {
+  if (typeof options === "function") {
+    callback = options;
+    options = {};
+  }
+  const opts = typeof options === "number" ? { family: options } : options || {};
+  dns.lookup(hostname, opts, (err, address, family) => {
+    if (!err) return callback(null, address, family);
+    if (!["ENOTFOUND", "EAI_AGAIN", "ETIMEOUT", "ECONNREFUSED"].includes(err.code)) return callback(err);
+    fallbackResolver.resolve4(hostname, (err2, addresses) => {
+      if (err2 || !addresses || !addresses.length) return callback(err);
+      if (opts.all) return callback(null, addresses.map((a) => ({ address: a, family: 4 })));
+      callback(null, addresses[0], 4);
+    });
+  });
+}
+
+const NET = { httpAgent: new http.Agent({ lookup }), httpsAgent: new https.Agent({ lookup }) };
 
 const DEFAULT_APIS = {
   vreden: { url: "https://api.vreden.web.id", key: null },
@@ -22,9 +47,7 @@ const DEFAULT_APIS = {
   nekolabs: { url: "https://api.nekolabs.web.id", key: null },
   deline: { url: "https://api.deline.web.id", key: null },
   ryzumi: { url: "https://api.ryzumi.vip", key: null },
-  agatz: { url: "https://api.agatz.xyz", key: null },
-  yupra: { url: "https://api.yupra.my.id", key: null },
-  siputzx2: { url: "https://api.siputzx.my.id", key: null }
+  yupra: { url: "https://api.yupra.my.id", key: null }
 };
 
 function api(name) {
@@ -39,6 +62,7 @@ async function getJson(url, { params, headers, timeout = 30000, method = "get", 
     params,
     data,
     timeout,
+    ...NET,
     headers: { "User-Agent": UA, Accept: "application/json", ...headers },
     validateStatus: (s) => s >= 200 && s < 300
   });
@@ -48,6 +72,7 @@ async function getJson(url, { params, headers, timeout = 30000, method = "get", 
 async function getText(url, { headers, timeout = 30000 } = {}) {
   const res = await axios.get(url, {
     timeout,
+    ...NET,
     maxRedirects: 8,
     headers: { "User-Agent": UA, ...headers },
     responseType: "text",
@@ -61,6 +86,7 @@ async function getBuffer(url, { headers, timeout = 90000, max = 120 * 1024 * 102
   const res = await axios.get(url, {
     responseType: "arraybuffer",
     timeout,
+    ...NET,
     maxContentLength: max,
     maxBodyLength: max,
     headers: { "User-Agent": UA, ...headers }
@@ -129,12 +155,12 @@ async function toPlayableAudio(buffer) {
 
 async function remoteSize(url) {
   try {
-    const head = await axios.head(url, { timeout: 15000, headers: { "User-Agent": UA }, maxRedirects: 5 });
+    const head = await axios.head(url, { timeout: 15000, ...NET, headers: { "User-Agent": UA }, maxRedirects: 5 });
     const n = Number(head.headers["content-length"]);
     if (Number.isFinite(n) && n > 0) return n;
   } catch {}
   try {
-    const res = await axios.get(url, { timeout: 15000, headers: { "User-Agent": UA, Range: "bytes=0-0" }, responseType: "stream", maxRedirects: 5 });
+    const res = await axios.get(url, { timeout: 15000, ...NET, headers: { "User-Agent": UA, Range: "bytes=0-0" }, responseType: "stream", maxRedirects: 5 });
     res.data.destroy();
     const m = String(res.headers["content-range"] || "").match(/\/(\d+)$/);
     if (m) return Number(m[1]);
@@ -278,3 +304,4 @@ module.exports = {
   define,
   nsfw
 };
+      
