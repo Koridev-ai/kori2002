@@ -417,7 +417,7 @@ async function fetchAudio(url, title) {
   }
 
   try {
-    return await firstOf([ytmp3geGuarded(url), vredenLib(url), btch(url), anabot(title || url)]);
+    return await firstOf([ytmp3geGuarded(url), btch(url), anabot(title || url)]);
   } catch (e) {
     errors.push(...collect(e));
   }
@@ -442,4 +442,4 @@ async function fetchAudio(url, title) {
 }
 
 module.exports = { resolve, fetchMedia, fetchAudio, sources: SOURCES, probe, lempi, ytmp3ge, search, vredenRaw, btchRaw, youtubei };
-      
+            
