@@ -77,19 +77,9 @@ const SOURCES = [
     video: { path: "/api/downloader/ytmp4", params: (url) => ({ url }) }
   },
   {
-    name: "siputzx",
-    audio: { path: "/api/d/ytmp3", params: (url) => ({ url }) },
-    video: { path: "/api/d/ytmp4", params: (url) => ({ url }) }
-  },
-  {
     name: "vreden",
     audio: { path: "/api/v1/download/youtube/audio", params: (url) => ({ url, quality: "128" }) },
     video: { path: "/api/v1/download/youtube/video", params: (url) => ({ url, quality: "360" }) }
-  },
-  {
-    name: "delirius",
-    audio: { path: "/download/ytmp3", params: (url) => ({ url }) },
-    video: { path: "/download/ytmp4", params: (url) => ({ url }) }
   },
   {
     name: "ootaizumi",
@@ -137,20 +127,20 @@ function describe(error) {
   return error?.message || String(error);
 }
 
-function withTimeout(name, promise) {
+function withTimeout(name, promise, ms = PROVIDER_TIMEOUT_MS) {
   let timer;
   const timeout = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${name}: tiempo agotado`)), PROVIDER_TIMEOUT_MS);
+    timer = setTimeout(() => reject(new Error(`${name}: tiempo agotado`)), ms);
   });
   promise.catch(() => {});
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-function guarded(name, run) {
+function guarded(name, run, ms) {
   return async () => {
     if (Date.now() < (cooldowns.get(name) || 0)) throw new Error(`${name}: deshabilitado temporalmente (fallos recientes)`);
     try {
-      return await withTimeout(name, run());
+      return await withTimeout(name, run(), ms);
     } catch (e) {
       cooldowns.set(name, Date.now() + COOLDOWN_MS);
       throw new Error(`${name}: ${describe(e).replace(new RegExp(`^${name}: `), "")}`);
@@ -230,6 +220,23 @@ function btch(url) {
   });
 }
 
+async function ytmp3ge(url) {
+  const id = dl.youtubeId(url);
+  if (!id) throw new Error("URL de YouTube no válida");
+  const json = await dl.getJson("https://ytmp3.ge/api/convert", {
+    method: "post",
+    data: new URLSearchParams({ youtube_url: `https://youtu.be/${id}`, quality: "128" }).toString(),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    timeout: 60000
+  });
+  if (!json?.success || !json.downloadUrl) throw new Error(`sin enlace: ${JSON.stringify(json).slice(0, 110)}`);
+  return { url: json.downloadUrl, meta: { title: json.title } };
+}
+
+function ytmp3geGuarded(url) {
+  return guarded("ytmp3ge", () => ytmp3ge(url), 70000);
+}
+
 function anabot(query) {
   return guarded("anabot", async () => {
     const json = await dl.getJson("https://anabot.my.id/api/download/playmusic", { params: { query, apikey: ANABOT_KEY }, timeout: 15000 });
@@ -280,13 +287,14 @@ async function fetchAudio(url, title) {
     try {
       const result = await attempt(run);
       if (result) return result;
+      if (name === "yt-dlp") errors.push("yt-dlp: no está instalado");
     } catch (e) {
       errors.push(`${name}: ${describe(e)}`);
     }
   }
 
   try {
-    return await firstOf([vredenLib(url), btch(url), anabot(title || url)]);
+    return await firstOf([ytmp3geGuarded(url), vredenLib(url), btch(url), anabot(title || url)]);
   } catch (e) {
     errors.push(...collect(e));
   }
@@ -300,7 +308,8 @@ async function fetchAudio(url, title) {
     }
   }
 
-  throw new Error(errors.length ? `Ninguna API devolvió audio válido (${errors.slice(-6).map((m) => m.slice(0, 90)).join(" | ")})` : "Ninguna API devolvió un enlace de descarga");
+  throw new Error(errors.length ? `Ninguna API devolvió audio válido (${[...errors.filter((m) => m.startsWith("yt-dlp")), ...errors.filter((m) => !m.startsWith("yt-dlp")).slice(-4)].map((m) => m.slice(0, 110)).join(" | ")})` : "Ninguna API devolvió un enlace de descarga");
 }
 
-module.exports = { resolve, fetchMedia, fetchAudio, sources: SOURCES, probe, lempi };
+module.exports = { resolve, fetchMedia, fetchAudio, sources: SOURCES, probe, lempi, ytmp3ge };
+          
