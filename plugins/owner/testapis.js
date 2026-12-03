@@ -27,7 +27,13 @@ module.exports = dl.define({
     }
     const sample = text || SAMPLE;
     await kit.react(sock, msg, "🕒");
-    const jobs = [check("ytmp3.ge audio", () => yt.ytmp3ge(sample)), check("scraper btch", () => yt.btchRaw(sample)), check("scraper youtubei", () => yt.youtubei(sample))];
+    const jobs = [
+      check("ytmp3.ge audio", () => yt.attempt(() => yt.ytmp3ge(sample))),
+      check("ytmp3down audio", () => yt.attempt(() => yt.ytmp3down(sample))),
+      check("njabulo audio", () => yt.attempt(() => yt.njabulo(sample))),
+      check("scraper btch", () => yt.attempt(() => yt.btchRaw(sample))),
+      check("scraper youtubei", () => yt.attempt(() => yt.youtubei(sample)))
+    ];
     const results = await Promise.all(jobs);
     const alive = results.filter((r) => r.ok).length;
     await kit.reply(sock, msg, `✦ Prueba de APIs (${alive}/${results.length} responden)\n\n${results.map((r) => r.line).join("\n")}`);
