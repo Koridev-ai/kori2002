@@ -14,7 +14,7 @@ async function check(label, run) {
     if (!result) return { ok: false, line: `✘ ${label} › sin enlace (${seconds}s)` };
     return { ok: true, line: `✔ ${label} › ${seconds}s` };
   } catch (e) {
-    return { ok: false, line: `✘ ${label} › ${String(e?.message || e).replace(/https?:\/\/\S+/g, "").trim().slice(0, 70)}` };
+    return { ok: false, line: `✘ ${label} › ${String(e?.message || e).replace(/https?:\/\/\S+/g, "").trim().slice(0, 130)}` };
   }
 }
 
