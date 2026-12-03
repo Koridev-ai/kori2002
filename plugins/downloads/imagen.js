@@ -41,12 +41,6 @@ function providers(query) {
       const raw = Array.isArray(res?.data) ? res.data : [];
       const list = raw.map((i) => ({ url: i.url || i.image || i.imageUrl, title: i.title || null, domain: null, resolution: null })).filter((i) => i.url);
       return list.length ? list : null;
-    },
-    async () => {
-      const res = await dl.getJson(`${dl.api("vreden").url}/api/v1/search/google/image`, { params: { query } });
-      const raw = res?.result?.results || res?.result || [];
-      const list = (Array.isArray(raw) ? raw : []).map((i) => ({ url: i.url || i.image || i.original, title: i.title || null, domain: null, resolution: null })).filter((i) => i.url);
-      return list.length ? list : null;
     }
   ];
 }
