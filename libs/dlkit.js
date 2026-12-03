@@ -36,18 +36,11 @@ function lookup(hostname, options, callback) {
 const NET = { httpAgent: new http.Agent({ lookup }), httpsAgent: new https.Agent({ lookup }) };
 
 const DEFAULT_APIS = {
-  vreden: { url: "https://api.vreden.web.id", key: null },
-  ootaizumi: { url: "https://api.ootaizumi.web.id", key: null },
   delirius: { url: "https://api.delirius.online", key: null },
   zenzxz: { url: "https://api.zenzxz.my.id", key: null },
   siputzx: { url: "https://app.siputzx.my.id", key: null },
-  lempi: { url: "https://api.lempi.lat", key: "montekey28" },
   fare: { url: "https://fare.ink", key: null },
-  tikwm: { url: "https://www.tikwm.com", key: null },
-  nekolabs: { url: "https://api.nekolabs.web.id", key: null },
-  deline: { url: "https://api.deline.web.id", key: null },
-  ryzumi: { url: "https://api.ryzumi.vip", key: null },
-  yupra: { url: "https://api.yupra.my.id", key: null }
+  tikwm: { url: "https://www.tikwm.com", key: null }
 };
 
 function api(name) {
@@ -304,4 +297,4 @@ module.exports = {
   define,
   nsfw
 };
-      
+
