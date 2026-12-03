@@ -53,26 +53,75 @@ function lempi(kind, url) {
   };
 }
 
-function generic(kind, base, path, params) {
-  return async () => {
-    const json = await dl.getJson(`${dl.api(base).url}${path}`, { params });
-    const keys = ["dl", "download", "downloadUrl", "download_url", "link", "url"];
-    const found = dl
-      .deepFindAll(json, keys)
-      .filter((link) => !/(youtube\.com|youtu\.be|ytimg\.com)\//i.test(link) && !/\.(jpe?g|png|webp)(\?|$)/i.test(link));
-    return found.length ? { url: found[0], alts: found.slice(1), name: null, quality: null, size: null, meta: null } : null;
-  };
+const LINK_KEYS = ["dlink", "downloadUrl", "download_url", "downloadLink", "dl", "download", "link", "mp3", "mp4", "audio", "video", "url"];
+
+const SOURCES = [
+  {
+    name: "nekolabs",
+    audio: { path: "/downloader/youtube/v1", params: (url) => ({ url, format: "mp3" }) },
+    video: { path: "/downloader/youtube/v1", params: (url) => ({ url, format: "360" }) }
+  },
+  {
+    name: "deline",
+    audio: { path: "/downloader/ytmp3", params: (url) => ({ url }) },
+    video: { path: "/downloader/ytmp4", params: (url) => ({ url }) }
+  },
+  {
+    name: "ryzumi",
+    audio: { path: "/api/downloader/ytmp3", params: (url) => ({ url }) },
+    video: { path: "/api/downloader/ytmp4", params: (url) => ({ url }) }
+  },
+  {
+    name: "agatz",
+    audio: { path: "/api/ytmp3", params: (url) => ({ url }) },
+    video: { path: "/api/ytmp4", params: (url) => ({ url }) }
+  },
+  {
+    name: "yupra",
+    audio: { path: "/api/downloader/ytmp3", params: (url) => ({ url }) },
+    video: { path: "/api/downloader/ytmp4", params: (url) => ({ url }) }
+  },
+  {
+    name: "siputzx2",
+    audio: { path: "/api/d/ytmp3", params: (url) => ({ url }) },
+    video: { path: "/api/d/ytmp4", params: (url) => ({ url }) }
+  },
+  {
+    name: "siputzx",
+    audio: { path: "/api/d/ytmp3", params: (url) => ({ url }) },
+    video: { path: "/api/d/ytmp4", params: (url) => ({ url }) }
+  },
+  {
+    name: "vreden",
+    audio: { path: "/api/v1/download/youtube/audio", params: (url) => ({ url, quality: "128" }) },
+    video: { path: "/api/v1/download/youtube/video", params: (url) => ({ url, quality: "360" }) }
+  },
+  {
+    name: "delirius",
+    audio: { path: "/download/ytmp3", params: (url) => ({ url }) },
+    video: { path: "/download/ytmp4", params: (url) => ({ url }) }
+  },
+  {
+    name: "ootaizumi",
+    audio: { path: "/downloader/youtube", params: (url) => ({ url, format: "mp3" }) }
+  }
+];
+
+async function probe(source, kind, url) {
+  const spec = source[kind];
+  const json = await dl.getJson(`${dl.api(source.name).url}${spec.path}`, { params: spec.params(url), timeout: 20000 });
+  const found = dl
+    .deepFindAll(json, LINK_KEYS)
+    .filter((link) => !/(youtube\.com|youtu\.be|ytimg\.com)\//i.test(link) && !/\.(jpe?g|png|webp)(\?|$)/i.test(link));
+  return found.length ? { url: found[0], alts: found.slice(1), name: null, quality: null, size: null, meta: null } : null;
+}
+
+function fromSource(kind, source, url) {
+  return guarded(`${source.name}-${kind}`, () => probe(source, kind, url));
 }
 
 function providers(kind, url) {
-  const audio = kind === "audio";
-  return [
-    lempi(kind, url),
-    generic(kind, "siputzx", audio ? "/api/d/ytmp3" : "/api/d/ytmp4", { url }),
-    generic(kind, "vreden", audio ? "/api/v1/download/youtube/audio" : "/api/v1/download/youtube/video", { url, quality: audio ? "128" : "360" }),
-    generic(kind, "zenzxz", audio ? "/download/ytmp3" : "/download/ytmp4", { url }),
-    generic(kind, "delirius", audio ? "/download/ytmp3" : "/download/ytmp4", { url })
-  ];
+  return [lempi(kind, url), ...SOURCES.filter((source) => source[kind]).map((source) => fromSource(kind, source, url))];
 }
 
 async function fetchMedia(kind, url) {
@@ -219,6 +268,20 @@ async function attempt(run) {
   throw lastError || new Error("sin resultado");
 }
 
+function collect(e) {
+  return (e instanceof AggregateError ? e.errors : [e]).map(describe);
+}
+
+function firstOf(runs) {
+  return Promise.any(
+    runs.map(async (run) => {
+      const result = await attempt(run);
+      if (!result) throw new Error("sin resultado");
+      return result;
+    })
+  );
+}
+
 async function fetchAudio(url, title) {
   const errors = [];
 
@@ -232,28 +295,22 @@ async function fetchAudio(url, title) {
   }
 
   try {
-    return await Promise.any(
-      [vredenLib(url), btch(url), anabot(title || url)].map(async (run) => {
-        const result = await attempt(run);
-        if (!result) throw new Error("sin resultado");
-        return result;
-      })
-    );
+    return await firstOf([vredenLib(url), btch(url), anabot(title || url)]);
   } catch (e) {
-    if (e instanceof AggregateError) errors.push(...e.errors.map(describe));
-    else errors.push(describe(e));
+    errors.push(...collect(e));
   }
 
-  for (const run of providers("audio", url)) {
+  const list = providers("audio", url);
+  for (let i = 0; i < list.length; i += 3) {
     try {
-      const result = await attempt(run);
-      if (result) return result;
+      return await firstOf(list.slice(i, i + 3));
     } catch (e) {
-      errors.push(describe(e));
+      errors.push(...collect(e));
     }
   }
 
-  throw new Error(errors.length ? `Ninguna API devolvió audio válido (${errors.slice(-4).join(" | ")})` : "Ninguna API devolvió un enlace de descarga");
+  throw new Error(errors.length ? `Ninguna API devolvió audio válido (${errors.slice(-6).map((m) => m.slice(0, 90)).join(" | ")})` : "Ninguna API devolvió un enlace de descarga");
 }
 
-module.exports = { resolve, fetchMedia, fetchAudio };
+module.exports = { resolve, fetchMedia, fetchAudio, sources: SOURCES, probe, lempi };
+    
