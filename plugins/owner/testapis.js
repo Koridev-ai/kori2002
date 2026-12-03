@@ -27,7 +27,7 @@ module.exports = dl.define({
     }
     const sample = text || SAMPLE;
     await kit.react(sock, msg, "🕒");
-    const jobs = [check("lempi audio", yt.lempi("audio", sample)), check("ytmp3.ge audio", () => yt.ytmp3ge(sample))];
+    const jobs = [check("lempi audio", yt.lempi("audio", sample)), check("ytmp3.ge audio", () => yt.ytmp3ge(sample)), check("scraper vreden", () => yt.vredenRaw(sample)), check("scraper btch", () => yt.btchRaw(sample)), check("scraper youtubei", () => yt.youtubei(sample))];
     for (const source of yt.sources) {
       for (const kind of ["audio", "video"]) {
         if (source[kind]) jobs.push(check(`${source.name} ${kind}`, () => yt.probe(source, kind, sample)));
