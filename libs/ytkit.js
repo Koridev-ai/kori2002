@@ -72,19 +72,9 @@ const SOURCES = [
     video: { path: "/api/downloader/ytmp4", params: (url) => ({ url }) }
   },
   {
-    name: "agatz",
-    audio: { path: "/api/ytmp3", params: (url) => ({ url }) },
-    video: { path: "/api/ytmp4", params: (url) => ({ url }) }
-  },
-  {
     name: "yupra",
     audio: { path: "/api/downloader/ytmp3", params: (url) => ({ url }) },
     video: { path: "/api/downloader/ytmp4", params: (url) => ({ url }) }
-  },
-  {
-    name: "siputzx2",
-    audio: { path: "/api/d/ytmp3", params: (url) => ({ url }) },
-    video: { path: "/api/d/ytmp4", params: (url) => ({ url }) }
   },
   {
     name: "siputzx",
@@ -113,7 +103,8 @@ async function probe(source, kind, url) {
   const found = dl
     .deepFindAll(json, LINK_KEYS)
     .filter((link) => !/(youtube\.com|youtu\.be|ytimg\.com)\//i.test(link) && !/\.(jpe?g|png|webp)(\?|$)/i.test(link));
-  return found.length ? { url: found[0], alts: found.slice(1), name: null, quality: null, size: null, meta: null } : null;
+  if (!found.length) throw new Error(`sin enlace: ${JSON.stringify(json).slice(0, 110)}`);
+  return { url: found[0], alts: found.slice(1), name: null, quality: null, size: null, meta: null };
 }
 
 function fromSource(kind, source, url) {
@@ -313,4 +304,3 @@ async function fetchAudio(url, title) {
 }
 
 module.exports = { resolve, fetchMedia, fetchAudio, sources: SOURCES, probe, lempi };
-    
