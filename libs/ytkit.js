@@ -112,78 +112,8 @@ async function resolve(input) {
   return { url: video.url, info: video };
 }
 
-function lempi(kind, url) {
-  return async () => {
-    const lempiApi = dl.api("lempi");
-    const path = kind === "audio" ? "/dl/yta" : "/dl/ytv";
-    const json = await dl.getJson(`${lempiApi.url}${path}`, { params: { url, apikey: lempiApi.key } });
-    if (!json?.status || !json?.descarga?.url) return null;
-    return {
-      url: json.descarga.url,
-      name: json.descarga.archivo || null,
-      quality: json.descarga.calidad || null,
-      size: json.descarga.tamaño || null,
-      meta: { title: json.titulo, channel: json.canal?.nombre, duration: json.duracion, views: json.vistas, thumbnail: json.miniatura }
-    };
-  };
-}
-
-const LINK_KEYS = ["dlink", "downloadUrl", "download_url", "downloadLink", "dl", "download", "link", "mp3", "mp4", "audio", "video", "url"];
-
-const SOURCES = [
-  {
-    name: "nekolabs",
-    audio: { path: "/downloader/youtube/v1", params: (url) => ({ url, format: "mp3" }) },
-    video: { path: "/downloader/youtube/v1", params: (url) => ({ url, format: "360" }) }
-  },
-  {
-    name: "deline",
-    audio: { path: "/downloader/ytmp3", params: (url) => ({ url }) },
-    video: { path: "/downloader/ytmp4", params: (url) => ({ url }) }
-  },
-  {
-    name: "ryzumi",
-    audio: { path: "/api/downloader/ytmp3", params: (url) => ({ url }) },
-    video: { path: "/api/downloader/ytmp4", params: (url) => ({ url }) }
-  },
-  {
-    name: "yupra",
-    audio: { path: "/api/downloader/ytmp3", params: (url) => ({ url }) },
-    video: { path: "/api/downloader/ytmp4", params: (url) => ({ url }) }
-  },
-  {
-    name: "vreden",
-    audio: { path: "/api/v1/download/youtube/audio", params: (url) => ({ url, quality: "128" }) },
-    video: { path: "/api/v1/download/youtube/video", params: (url) => ({ url, quality: "360" }) }
-  },
-  {
-    name: "ootaizumi",
-    audio: { path: "/downloader/youtube", params: (url) => ({ url, format: "mp3" }) }
-  }
-];
-
-async function probe(source, kind, url) {
-  const spec = source[kind];
-  const json = await dl.getJson(`${dl.api(source.name).url}${spec.path}`, { params: spec.params(url), timeout: 20000 });
-  const found = dl
-    .deepFindAll(json, LINK_KEYS)
-    .filter((link) => !/(youtube\.com|youtu\.be|ytimg\.com)\//i.test(link) && !/\.(jpe?g|png|webp)(\?|$)/i.test(link));
-  if (!found.length) throw new Error(`sin enlace: ${JSON.stringify(json).slice(0, 110)}`);
-  return { url: found[0], alts: found.slice(1), name: null, quality: null, size: null, meta: null };
-}
-
-function fromSource(kind, source, url) {
-  return guarded(`${source.name}-${kind}`, () => probe(source, kind, url));
-}
-
-function providers(kind, url) {
-  return [lempi(kind, url), ...SOURCES.filter((source) => source[kind]).map((source) => fromSource(kind, source, url))];
-}
-
-async function fetchMedia(kind, url) {
-  const result = await dl.chain(providers(kind, url));
-  if (!result) throw new Error("Ninguna API devolvió un enlace de descarga");
-  return result;
+async function fetchMedia(kind) {
+  throw new Error(`No hay ninguna API de ${kind === "video" ? "video" : kind} disponible por ahora`);
 }
 
 async function loadModule(name) {
@@ -283,19 +213,6 @@ function ytdlp(url) {
         }
       });
     });
-}
-
-async function vredenRaw(url) {
-  const mod = await loadModule("@vreden/youtube_scraper");
-  const fn = mod?.ytmp3 || mod?.default?.ytmp3;
-  if (!fn) throw new Error("módulo @vreden/youtube_scraper no instalado");
-  const d = await fn(url);
-  if (!d?.status || !d?.download?.url) throw new Error("sin URL");
-  return { url: d.download.url, meta: { title: d.metadata?.title } };
-}
-
-function vredenLib(url) {
-  return guarded("vreden", () => vredenRaw(url));
 }
 
 async function btchRaw(url) {
@@ -422,15 +339,6 @@ async function fetchAudio(url, title) {
     errors.push(...collect(e));
   }
 
-  const list = providers("audio", url);
-  for (let i = 0; i < list.length; i += 3) {
-    try {
-      return await firstOf(list.slice(i, i + 3));
-    } catch (e) {
-      errors.push(...collect(e));
-    }
-  }
-
   try {
     const result = await attempt(youtubeiGuarded(url));
     if (result) return result;
@@ -441,5 +349,6 @@ async function fetchAudio(url, title) {
   throw new Error(errors.length ? `Ninguna API devolvió audio válido (${[...errors.filter((m) => m.startsWith("yt-dlp")), ...errors.filter((m) => !m.startsWith("yt-dlp")).slice(-4)].map((m) => m.slice(0, 110)).join(" | ")})` : "Ninguna API devolvió un enlace de descarga");
 }
 
-module.exports = { resolve, fetchMedia, fetchAudio, sources: SOURCES, probe, lempi, ytmp3ge, search, vredenRaw, btchRaw, youtubei };
-            
+module.exports = { resolve, fetchMedia, fetchAudio, ytmp3ge, search, btchRaw, youtubei };
+
+                              
