@@ -7,20 +7,6 @@ function providers(url) {
   const enc = encodeURIComponent(url);
   return [
     async () => {
-      const res = await dl.getJson(`${dl.api("ootaizumi").url}/downloader/instagram/v1?url=${enc}`);
-      const media = res?.status && res.result?.media?.[0];
-      if (!media?.url) return null;
-      const meta = res.result.metadata || {};
-      return {
-        type: media.isVideo ? "video" : "image",
-        url: media.url,
-        author: meta.author || null,
-        like: meta.like === -1 ? null : meta.like,
-        views: meta.views || null,
-        duration: meta.duration ? `${Math.round(meta.duration)}s` : null
-      };
-    },
-    async () => {
       const res = await dl.getJson(`${dl.api("delirius").url}/download/instagram?url=${enc}`);
       const media = res?.status && res.data?.[0];
       if (!media?.url) return null;
