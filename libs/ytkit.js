@@ -286,6 +286,38 @@ function anabot(query) {
   });
 }
 
+const LINK_KEYS = ["download_url", "downloadUrl", "download", "dl", "link", "mp3", "audio", "url"];
+
+async function ytmp3down(url) {
+  const id = dl.youtubeId(url);
+  if (!id) throw new Error("URL de YouTube no válida");
+  const json = await dl.getJson("https://ytmp3down.com/api/convert", {
+    method: "post",
+    data: { url: `https://www.youtube.com/watch?v=${id}` },
+    headers: { "Content-Type": "application/json" },
+    timeout: 60000
+  });
+  if (!json?.success || !json.downloadUrl) throw new Error(`sin enlace: ${JSON.stringify(json).slice(0, 110)}`);
+  return { url: json.downloadUrl, meta: { title: json.title } };
+}
+
+function ytmp3downGuarded(url) {
+  return guarded("ytmp3down", () => ytmp3down(url), 70000);
+}
+
+async function njabulo(url) {
+  const json = await dl.getJson("https://njabulo-ai.vercel.app/api/ytmp3", { params: { q: url }, timeout: 60000 });
+  const found = dl
+    .deepFindAll(json, LINK_KEYS)
+    .filter((link) => !/(youtube\.com|youtu\.be|ytimg\.com)\//i.test(link) && !/\.(jpe?g|png|webp)(\?|$)/i.test(link));
+  if (!found.length) throw new Error(`sin enlace: ${JSON.stringify(json).slice(0, 110)}`);
+  return { url: found[0], alts: found.slice(1), meta: { title: json?.title || json?.result?.title || null } };
+}
+
+function njaboloGuarded(url) {
+  return guarded("njabulo", () => njabulo(url), 70000);
+}
+
 async function attempt(run) {
   const media = await run();
   if (!media) return null;
@@ -334,7 +366,7 @@ async function fetchAudio(url, title) {
   }
 
   try {
-    return await firstOf([ytmp3geGuarded(url), btch(url), anabot(title || url)]);
+    return await firstOf([ytmp3geGuarded(url), btch(url), ytmp3downGuarded(url), njaboloGuarded(url), anabot(title || url)]);
   } catch (e) {
     errors.push(...collect(e));
   }
@@ -346,9 +378,9 @@ async function fetchAudio(url, title) {
     errors.push(describe(e));
   }
 
-  throw new Error(errors.length ? `Ninguna API devolvió audio válido (${[...errors.filter((m) => m.startsWith("yt-dlp")), ...errors.filter((m) => !m.startsWith("yt-dlp")).slice(-4)].map((m) => m.slice(0, 110)).join(" | ")})` : "Ninguna API devolvió un enlace de descarga");
+  throw new Error(errors.length ? `Ninguna API devolvió audio válido (${[...errors.filter((m) => m.startsWith("yt-dlp")), ...errors.filter((m) => !m.startsWith("yt-dlp")).slice(-6)].map((m) => m.slice(0, 110)).join(" | ")})` : "Ninguna API devolvió un enlace de descarga");
 }
 
-module.exports = { resolve, fetchMedia, fetchAudio, ytmp3ge, search, btchRaw, youtubei };
+module.exports = { resolve, fetchMedia, fetchAudio, attempt, ytmp3ge, ytmp3down, njabulo, search, btchRaw, youtubei };
 
-                              
+                
