@@ -21,18 +21,93 @@ function loadYts() {
   }
 }
 
+const SEARCH_KEY = "AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
+
+function limit(promise, ms, name) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${name}: tiempo agotado`)), ms);
+  });
+  promise.catch(() => {});
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function textOf(node) {
+  if (!node) return "";
+  if (node.simpleText) return node.simpleText;
+  return (node.runs || []).map((run) => run.text).join("");
+}
+
+function parseVideos(json) {
+  const sections = json?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
+  const videos = [];
+  for (const section of sections) {
+    for (const item of section?.itemSectionRenderer?.contents || []) {
+      const v = item.videoRenderer;
+      if (!v?.videoId) continue;
+      videos.push({
+        type: "video",
+        videoId: v.videoId,
+        url: `https://www.youtube.com/watch?v=${v.videoId}`,
+        title: textOf(v.title),
+        author: { name: textOf(v.ownerText) || textOf(v.longBylineText) },
+        timestamp: textOf(v.lengthText) || "Desconocido",
+        views: Number(textOf(v.viewCountText).replace(/[^\d]/g, "")) || 0,
+        ago: textOf(v.publishedTimeText) || "Desconocido",
+        image: `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`
+      });
+    }
+  }
+  return videos;
+}
+
+async function innertubeSearch(query) {
+  const json = await dl.getJson(`https://www.youtube.com/youtubei/v1/search?key=${SEARCH_KEY}&prettyPrint=false`, {
+    method: "post",
+    data: { context: { client: { clientName: "WEB", clientVersion: "2.20260101.00.00", hl: "en", gl: "US" } }, query, params: "EgIQAQ==" },
+    headers: { "Content-Type": "application/json", Origin: "https://www.youtube.com" },
+    timeout: 15000
+  });
+  return parseVideos(json);
+}
+
+async function search(query) {
+  const errors = [];
+  try {
+    const videos = await innertubeSearch(query);
+    if (videos.length) return videos;
+    errors.push("youtubei: sin resultados");
+  } catch (e) {
+    errors.push(`youtubei: ${describe(e)}`);
+  }
+  try {
+    const res = await limit(loadYts()(query), 15000, "yt-search");
+    const videos = (res.videos || []).filter((v) => v.videoId);
+    if (videos.length) return videos;
+    errors.push("yt-search: sin resultados");
+  } catch (e) {
+    errors.push(`yt-search: ${describe(e)}`);
+  }
+  throw new Error(`No se pudo buscar en YouTube (${errors.join(" | ").slice(0, 220)})`);
+}
+
 async function resolve(input) {
   const id = dl.youtubeId(input);
   if (id) {
     let info = null;
     try {
-      info = await loadYts()({ videoId: id });
+      const found = await limit(loadYts()({ videoId: id }), 12000, "yt-search");
+      if (found?.videoId) info = found;
     } catch {}
-    return { url: `https://youtu.be/${id}`, info: info && info.videoId ? info : null };
+    if (!info) {
+      try {
+        info = (await innertubeSearch(id)).find((v) => v.videoId === id) || null;
+      } catch {}
+    }
+    return { url: `https://youtu.be/${id}`, info };
   }
   if (/^(https?:\/\/)?(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(input)) return { url: input, info: null };
-  const search = await loadYts()(input);
-  const video = (search.videos || [])[0] || (search.all || []).find((v) => v.type === "video");
+  const video = (await search(input))[0];
   if (!video) throw new Error("No se encontró un video válido de YouTube");
   return { url: video.url, info: video };
 }
@@ -165,10 +240,22 @@ function ytdlApi(url) {
   };
 }
 
+function localYtdlp() {
+  for (const file of [path.join(process.cwd(), "yt-dlp"), path.join(process.cwd(), "bin", "yt-dlp")]) {
+    if (fs.existsSync(file)) {
+      try {
+        fs.chmodSync(file, 0o755);
+      } catch {}
+      return file;
+    }
+  }
+  return null;
+}
+
 function ytdlp(url) {
   return () =>
     new Promise((resolve, reject) => {
-      const bin = process.env.YTDLP_PATH || "yt-dlp";
+      const bin = process.env.YTDLP_PATH || localYtdlp() || "yt-dlp";
       const prefix = `ytdlp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const dir = os.tmpdir();
       const extra = String(process.env.YTDLP_EXTRA_ARGS || "").split(/\s+/).filter(Boolean);
@@ -198,26 +285,62 @@ function ytdlp(url) {
     });
 }
 
+async function vredenRaw(url) {
+  const mod = await loadModule("@vreden/youtube_scraper");
+  const fn = mod?.ytmp3 || mod?.default?.ytmp3;
+  if (!fn) throw new Error("módulo @vreden/youtube_scraper no instalado");
+  const d = await fn(url);
+  if (!d?.status || !d?.download?.url) throw new Error("sin URL");
+  return { url: d.download.url, meta: { title: d.metadata?.title } };
+}
+
 function vredenLib(url) {
-  return guarded("vreden", async () => {
-    const mod = await loadModule("@vreden/youtube_scraper");
-    const fn = mod?.ytmp3 || mod?.default?.ytmp3;
-    if (!fn) throw new Error("módulo @vreden/youtube_scraper no instalado");
-    const d = await fn(url);
-    if (!d?.status || !d?.download?.url) throw new Error("sin URL");
-    return { url: d.download.url, meta: { title: d.metadata?.title } };
-  });
+  return guarded("vreden", () => vredenRaw(url));
+}
+
+async function btchRaw(url) {
+  const mod = await loadModule("btch-downloader");
+  const fn = mod?.youtube || mod?.default?.youtube;
+  if (!fn) throw new Error("módulo btch-downloader no instalado");
+  const d = await fn(url);
+  if (!d?.status || !d?.mp3) throw new Error("sin URL");
+  return { url: d.mp3, meta: { title: d.title } };
 }
 
 function btch(url) {
-  return guarded("btch", async () => {
-    const mod = await loadModule("btch-downloader");
-    const fn = mod?.youtube || mod?.default?.youtube;
-    if (!fn) throw new Error("módulo btch-downloader no instalado");
-    const d = await fn(url);
-    if (!d?.status || !d?.mp3) throw new Error("sin URL");
-    return { url: d.mp3, meta: { title: d.title } };
-  });
+  return guarded("btch", () => btchRaw(url));
+}
+
+async function youtubei(url) {
+  const mod = await loadModule("youtubei.js");
+  const Innertube = mod?.Innertube || mod?.default?.Innertube;
+  if (!Innertube?.create) throw new Error("módulo youtubei.js no instalado");
+  const id = dl.youtubeId(url);
+  if (!id) throw new Error("URL de YouTube no válida");
+  const session = await Innertube.create({ generate_session_locally: true });
+  const failures = [];
+  for (const client of ["TV", "IOS", "ANDROID"]) {
+    try {
+      const stream = await session.download(id, { type: "audio", quality: "best", format: "mp4", client });
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of stream) {
+        size += chunk.length;
+        if (size > 60 * 1024 * 1024) throw new Error("archivo demasiado grande");
+        chunks.push(Buffer.from(chunk));
+      }
+      const buffer = Buffer.concat(chunks);
+      if (buffer.length) return { buffer, meta: null };
+      failures.push(`${client}: vacío`);
+    } catch (e) {
+      failures.push(`${client}: ${describe(e).slice(0, 60)}`);
+    }
+  }
+  throw new Error(failures.join(", "));
+}
+
+function youtubeiGuarded(url) {
+  return guarded("youtubei", () => youtubei(url), 60000);
 }
 
 async function ytmp3ge(url) {
@@ -308,8 +431,15 @@ async function fetchAudio(url, title) {
     }
   }
 
+  try {
+    const result = await attempt(youtubeiGuarded(url));
+    if (result) return result;
+  } catch (e) {
+    errors.push(describe(e));
+  }
+
   throw new Error(errors.length ? `Ninguna API devolvió audio válido (${[...errors.filter((m) => m.startsWith("yt-dlp")), ...errors.filter((m) => !m.startsWith("yt-dlp")).slice(-4)].map((m) => m.slice(0, 110)).join(" | ")})` : "Ninguna API devolvió un enlace de descarga");
 }
 
-module.exports = { resolve, fetchMedia, fetchAudio, sources: SOURCES, probe, lempi, ytmp3ge };
-          
+module.exports = { resolve, fetchMedia, fetchAudio, sources: SOURCES, probe, lempi, ytmp3ge, search, vredenRaw, btchRaw, youtubei };
+      
