@@ -18,7 +18,13 @@ const DEFAULT_APIS = {
   siputzx: { url: "https://app.siputzx.my.id", key: null },
   lempi: { url: "https://api.lempi.lat", key: "montekey28" },
   fare: { url: "https://fare.ink", key: null },
-  tikwm: { url: "https://www.tikwm.com", key: null }
+  tikwm: { url: "https://www.tikwm.com", key: null },
+  nekolabs: { url: "https://api.nekolabs.web.id", key: null },
+  deline: { url: "https://api.deline.web.id", key: null },
+  ryzumi: { url: "https://api.ryzumi.vip", key: null },
+  agatz: { url: "https://api.agatz.xyz", key: null },
+  yupra: { url: "https://api.yupra.my.id", key: null },
+  siputzx2: { url: "https://api.siputzx.my.id", key: null }
 };
 
 function api(name) {
@@ -153,6 +159,22 @@ function deepFind(obj, keys) {
   return null;
 }
 
+function deepFindAll(obj, keys) {
+  const queue = [obj];
+  const seen = new Set();
+  const hits = Object.fromEntries(keys.map((k) => [k, []]));
+  while (queue.length) {
+    const node = queue.shift();
+    if (!node || typeof node !== "object" || seen.has(node)) continue;
+    seen.add(node);
+    for (const [k, v] of Object.entries(node)) {
+      if (typeof v === "string" && /^https?:\/\//i.test(v) && hits[k]) hits[k].push(v);
+      else if (v && typeof v === "object") queue.push(v);
+    }
+  }
+  return [...new Set(keys.flatMap((k) => hits[k]))];
+}
+
 async function chain(providers) {
   let lastError = null;
   for (const run of providers) {
@@ -245,6 +267,7 @@ module.exports = {
   toPlayableAudio,
   remoteSize,
   deepFind,
+  deepFindAll,
   chain,
   formatBytes,
   parseSize,
