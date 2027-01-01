@@ -29,4 +29,6 @@ global.isMod = (user) => {
     return global.isOwner(user) || global.mods.some((mod) => mod[0] === user);
 };
 
+require("./libs/modstore").load();
+
 module.exports = { isOwner: global.isOwner, isMod: global.isMod };
