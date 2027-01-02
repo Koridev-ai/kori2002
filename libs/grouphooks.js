@@ -5,6 +5,7 @@ const gk = require("./groupkit");
 const lid = require("./lid");
 const gmeta = require("./gmeta");
 const ecomath = require("./ecomath");
+const welcomemedia = require("./welcomemedia");
 
 const INVITE_REGEX = /chat\.whatsapp\.com\/([0-9A-Za-z]{20,24})/i;
 
@@ -65,7 +66,12 @@ async function onParticipants(sock, update) {
 
   if (action === "add") {
     const template = chat.sWelcome || "✦ Bienvenido @user a *@group*\n> Ahora somos @members miembros.";
-    for (const jid of jids) await sock.sendMessage(chatId, { text: render(template, { jid, meta }), mentions: [jid] }).catch(() => null);
+    const saved = welcomemedia.get(chatId);
+    for (const jid of jids) {
+      const caption = render(template, { jid, meta });
+      const content = saved ? { ...saved, caption, mentions: [jid] } : { text: caption, mentions: [jid] };
+      await sock.sendMessage(chatId, content).catch(() => null);
+    }
     return;
   }
   if (action === "remove") {
